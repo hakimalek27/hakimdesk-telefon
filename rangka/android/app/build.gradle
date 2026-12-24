@@ -1,0 +1,57 @@
+plugins {
+    id "com.android.application"
+    id "kotlin-android"
+    id "dev.flutter.flutter-gradle-plugin"
+}
+
+def bacaSifat = { String nama ->
+    def sifat = new Properties()
+    def fail = rootProject.file(nama)
+    if (fail.exists()) {
+        fail.withReader('UTF-8') { sifat.load(it) }
+    }
+    return sifat
+}
+def tempatan = bacaSifat('local.properties')
+def kunci = bacaSifat('key.properties')
+
+android {
+    // compileSdk, targetSdk dan minSdk sama seperti RustDesk 1.5.5.
+    namespace "my.wehdah.hakimdesk"
+    compileSdkVersion 36
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    kotlinOptions {
+        jvmTarget = '1.8'
+    }
+
+    defaultConfig {
+        applicationId "my.wehdah.hakimdesk"
+        minSdkVersion 22
+        targetSdkVersion 36
+        versionCode((tempatan['flutter.versionCode'] ?: '1').toInteger())
+        versionName(tempatan['flutter.versionName'] ?: '0.1.0')
+    }
+
+    signingConfigs {
+        release {
+            storeFile kunci['storeFile'] ? file(kunci['storeFile']) : null
+            storeType 'pkcs12'
+            storePassword kunci['storePassword']
+            keyAlias kunci['keyAlias']
+            keyPassword kunci['keyPassword']
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+        }
+    }
+}
+
+flutter {
+    source '../..'
+}

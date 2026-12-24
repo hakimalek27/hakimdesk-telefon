@@ -1,0 +1,20 @@
+# Rahsia
+*.p12
+*.jks
+*.keystore
+*.pem
+key.properties
+local.properties
+id_ed25519*
+rahsia/
+
+# Hasil binaan
+*.aab
+*.apk
+*.apks
+*.so
+build/
+__pycache__/
+
+# Salinan kerja sumber RustDesk (tidak dijejak)
+.kerja/

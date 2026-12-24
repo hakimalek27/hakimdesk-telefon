@@ -1,0 +1,25 @@
+{
+  "pakej": "my.wehdah.hakimdesk",
+  "sasaran_sdk_min": 36,
+  "abi": ["arm64-v8a"],
+  "kebenaran": [
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.WAKE_LOCK",
+    "my.wehdah.hakimdesk.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+  ],
+  "komponen": [
+    {"jenis": "activity", "nama": "my.wehdah.hakimdesk.MainActivity", "sebab": "skrin aplikasi"},
+    {"jenis": "activity", "nama": "io.flutter.plugins.urllauncher.WebViewActivity", "sebab": "plugin url_launcher: pautan lesen dan sumber"},
+    {"jenis": "provider", "nama": "androidx.startup.InitializationProvider", "sebab": "androidx: permulaan pustaka"},
+    {"jenis": "receiver", "nama": "androidx.profileinstaller.ProfileInstallReceiver", "sebab": "androidx: profil prestasi; hanya boleh dipanggil dengan kebenaran DUMP"}
+  ],
+  "skema": [],
+  "librustdesk": true,
+  "teks_terlarang": [
+    "rs-ny.rustdesk.com",
+    "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=",
+    "@@HAKIMDESK_HOS@@",
+    "@@HAKIMDESK_KUNCI@@"
+  ]
+}

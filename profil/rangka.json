@@ -1,0 +1,16 @@
+{
+  "pakej": "my.wehdah.hakimdesk",
+  "sasaran_sdk_min": 36,
+  "abi": ["arm64-v8a"],
+  "kebenaran": [
+    "my.wehdah.hakimdesk.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+  ],
+  "komponen": [
+    {"jenis": "activity", "nama": "my.wehdah.hakimdesk.MainActivity", "sebab": "skrin aplikasi"},
+    {"jenis": "provider", "nama": "androidx.startup.InitializationProvider", "sebab": "androidx: permulaan pustaka"},
+    {"jenis": "receiver", "nama": "androidx.profileinstaller.ProfileInstallReceiver", "sebab": "androidx: profil prestasi; hanya boleh dipanggil dengan kebenaran DUMP"}
+  ],
+  "skema": [],
+  "librustdesk": false,
+  "teks_terlarang": []
+}

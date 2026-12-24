@@ -1,0 +1,109 @@
+name: Bina
+run-name: "Bina ${{ inputs.jenis }} #${{ github.run_number }}"
+
+# Satu fail untuk semua jenis binaan, supaya github.run_number (kod versi di
+# Play) sentiasa meningkat walaupun jenisnya bertukar.
+on:
+  workflow_dispatch:
+    inputs:
+      jenis:
+        description: "rangka = aplikasi kosong; tiada kod RustDesk"
+        type: choice
+        options: [rangka]
+        default: rangka
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bina
+  cancel-in-progress: false
+
+env:
+  # Sama seperti job Android dalam flutter-build.yml RustDesk 1.5.5.
+  FLUTTER_VERSION: "3.24.5"
+  BUNDLETOOL_VERSION: "1.18.3"
+  BUNDLETOOL_SHA256: "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29"
+  APK_RASMI_URL: "https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-aarch64-signed.apk"
+
+jobs:
+  uji:
+    name: Uji penyemak (merah dahulu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: APK rasmi mesti ditolak dengan senarai yang tepat
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/rasmi.apk" "$APK_RASMI_URL"
+          APK_RASMI="$RUNNER_TEMP/rasmi.apk" python3 -I ujian/uji_semak_binaan.py
+
+  rangka:
+    name: Rangka (AAB)
+    needs: uji
+    if: inputs.jenis == 'rangka'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: JDK 17
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+
+      - name: Bundletool
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bundletool.jar" \
+            "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
+          echo "$BUNDLETOOL_SHA256  $RUNNER_TEMP/bundletool.jar" | sha256sum -c -
+          echo "BUNDLETOOL=$RUNNER_TEMP/bundletool.jar" >> "$GITHUB_ENV"
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Ikon
+        run: cp -r ikon/res/. rangka/android/app/src/main/res/
+
+      - name: Kunci muat naik
+        env:
+          P12_B64: ${{ secrets.MUATNAIK_P12_B64 }}
+          KATA_LALUAN: ${{ secrets.MUATNAIK_KATA_LALUAN }}
+        run: |
+          umask 077
+          test -n "$P12_B64" && test -n "$KATA_LALUAN" || { echo "::error::rahsia muat naik belum ditetapkan"; exit 1; }
+          printf '%s' "$P12_B64" | base64 -d > "$RUNNER_TEMP/muatnaik.p12"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=muatnaik\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/muatnaik.p12" "$KATA_LALUAN" "$KATA_LALUAN" > rangka/android/key.properties
+
+      - name: Bina
+        working-directory: rangka
+        run: |
+          flutter pub get
+          flutter build appbundle --release --target-platform android-arm64 \
+            --build-name 0.1.0 --build-number "${{ github.run_number }}"
+
+      - name: Buang kunci
+        if: always()
+        run: rm -f "$RUNNER_TEMP/muatnaik.p12" rangka/android/key.properties
+
+      - name: Semak AAB
+        run: |
+          mkdir -p keluar
+          cp rangka/build/app/outputs/bundle/release/app-release.aab "keluar/hakimdesk-rangka-${{ github.run_number }}.aab"
+          bash skrip/semak_aab.sh "keluar/hakimdesk-rangka-${{ github.run_number }}.aab" profil/rangka.json
+          sha256sum keluar/*.aab
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: hakimdesk-rangka-${{ github.run_number }}
+          path: keluar/*.aab
+          retention-days: 14
+          if-no-files-found: error
