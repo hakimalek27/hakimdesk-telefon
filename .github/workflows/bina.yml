@@ -7,13 +7,17 @@ on:
   workflow_dispatch:
     inputs:
       jenis:
-        description: "rangka = aplikasi kosong; tiada kod RustDesk"
+        description: "rangka = aplikasi kosong; gradle-sahaja = pengawal tanpa pustaka Rust, untuk menguji Kotlin dan Dart"
         type: choice
-        options: [rangka]
+        options: [rangka, gradle-sahaja, pengawal]
         default: rangka
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash # dengan pipefail
 
 concurrency:
   group: bina
@@ -24,6 +28,10 @@ env:
   FLUTTER_VERSION: "3.24.5"
   BUNDLETOOL_VERSION: "1.18.3"
   BUNDLETOOL_SHA256: "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29"
+  RUSTDESK_COMMIT: "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf" # tag 1.5.5
+  RUST_VERSION: "1.75"
+  NDK_VERSION: "r28c"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   APK_RASMI_URL: "https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-aarch64-signed.apk"
 
 jobs:
@@ -39,6 +47,7 @@ jobs:
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/rasmi.apk" "$APK_RASMI_URL"
           APK_RASMI="$RUNNER_TEMP/rasmi.apk" python3 -I ujian/uji_semak_binaan.py
+          python3 -I ujian/uji_sedia_sumber.py
 
   rangka:
     name: Rangka (AAB)
@@ -104,6 +113,297 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: hakimdesk-rangka-${{ github.run_number }}
+          path: keluar/*.aab
+          retention-days: 14
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------- pengawal
+  # Sumber RustDesk 1.5.5 berada di akar ruang kerja, dan repo ini dalam
+  # telefon/, supaya skrip dan tindakan upstream berjalan tanpa diubah.
+
+  jambatan:
+    name: Jambatan Rust-Dart
+    needs: uji
+    if: inputs.jenis != 'rangka'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Cache jambatan
+        id: cache
+        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3
+        with:
+          path: jambatan
+          key: jambatan-v1-${{ env.RUSTDESK_COMMIT }}
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          repository: rustdesk/rustdesk
+          ref: ${{ env.RUSTDESK_COMMIT }}
+          submodules: recursive
+          persist-credentials: false
+          path: sumber
+      - name: Prasyarat
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ca-certificates clang cmake curl gcc git g++ libclang-dev \
+            libgtk-3-dev llvm-dev nasm ninja-build pkg-config wget
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-unknown-linux-gnu
+          components: rustfmt
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          channel: stable
+          flutter-version: "3.22.3"
+      - name: Jana (langkah bridge.yml upstream)
+        if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: sumber
+        run: |
+          cargo install cargo-expand --version 1.0.95 --locked
+          cargo install flutter_rust_bridge_codegen --version 1.80.1 --features "uuid" --locked
+          sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
+          git apply .github/patches/flutter_3.22_bridge_pubspec.lock.diff
+          pushd flutter && flutter pub get --enforce-lockfile && popd
+          ~/.cargo/bin/flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs \
+            --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h
+          mkdir -p ../jambatan/src ../jambatan/flutter/lib
+          cp src/bridge_generated.rs src/bridge_generated.io.rs ../jambatan/src/
+          cp flutter/lib/generated_bridge.dart flutter/lib/generated_bridge.freezed.dart ../jambatan/flutter/lib/
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: jambatan
+          path: jambatan
+          retention-days: 1
+          if-no-files-found: error
+
+  pustaka:
+    name: librustdesk.so (arm64)
+    needs: jambatan
+    if: inputs.jenis == 'pengawal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: rustdesk/rustdesk
+          ref: ${{ env.RUSTDESK_COMMIT }}
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: telefon
+          persist-credentials: false
+      - name: Sediakan sumber
+        env:
+          HAKIMDESK_HOS: ${{ secrets.HAKIMDESK_HOS }}
+          HAKIMDESK_KUNCI: ${{ secrets.HAKIMDESK_KUNCI }}
+        run: python3 -I telefon/skrip/sedia_sumber.py .
+      - name: Kunci cache pustaka
+        id: kunci
+        # Bergantung pada commit upstream dan semua kod Rust selepas ditampal.
+        run: |
+          h=$( { git rev-parse HEAD; git diff -- src libs Cargo.toml Cargo.lock; \
+                 git -C libs/hbb_common diff; } | sha256sum | cut -c1-32)
+          echo "nilai=pustaka-v1-$h" >> "$GITHUB_OUTPUT"
+      - name: Cache pustaka
+        id: cache
+        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3
+        with:
+          path: pustaka
+          key: ${{ steps.kunci.outputs.nilai }}
+
+      - name: Kosongkan cakera
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        with:
+          tool-cache: false
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+      - name: Prasyarat
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake curl gcc-multilib git g++ g++-multilib \
+            libayatana-appindicator3-dev libasound2-dev libc6-dev libclang-dev libunwind-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev libpulse-dev \
+            libva-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxdo-dev \
+            libxfixes-dev llvm-dev nasm ninja-build openjdk-17-jdk-headless pkg-config tree wget
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
+        id: ndk
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: true
+      - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          vcpkgDirectory: /opt/artifacts/vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: true
+      - name: Pulihkan cache vcpkg
+        id: vcpkg
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/vcpkg-cache-restore
+        with:
+          name: aarch64-linux-android
+      - name: Kebergantungan vcpkg
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.vcpkg.outputs.binary-sources }}
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          if ! ./flutter/build_android_deps.sh arm64-v8a; then
+            find "$VCPKG_ROOT/" -name "*.log" -size -200k -exec sh -c 'echo "== $1"; tail -40 "$1"' _ {} \;
+            exit 1
+          fi
+      - name: Simpan cache vcpkg
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: aarch64-linux-android
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          name: jambatan
+          path: ./
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt
+      - name: Uji tetapan terbina
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          cargo test --locked -p hbb_common hakimdesk_ 2>&1 | tee uji.txt
+          grep -q "hakimdesk_only_controls_and_keeps_its_server ... ok" uji.txt
+      - name: Bina pustaka
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --version 3.1.2 --locked
+          ./flutter/ndk_arm64.sh
+          mkdir -p pustaka
+          cp target/aarch64-linux-android/release/liblibrustdesk.so pustaka/librustdesk.so
+          cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" pustaka/
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pustaka
+          path: pustaka
+          retention-days: 1
+          if-no-files-found: error
+
+  aplikasi:
+    name: Pengawal (AAB)
+    needs: [jambatan, pustaka]
+    # gradle-sahaja: uji Kotlin, Dart dan manifes tanpa menunggu binaan Rust.
+    # Hasilnya tiada librustdesk.so dan tidak pernah dijadikan artifak.
+    if: ${{ !cancelled() && inputs.jenis != 'rangka' && needs.jambatan.result == 'success' && (needs.pustaka.result == 'success' || inputs.jenis == 'gradle-sahaja') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: rustdesk/rustdesk
+          ref: ${{ env.RUSTDESK_COMMIT }}
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: telefon
+          persist-credentials: false
+      - name: Sediakan sumber
+        env:
+          HAKIMDESK_HOS: ${{ secrets.HAKIMDESK_HOS }}
+          HAKIMDESK_KUNCI: ${{ secrets.HAKIMDESK_KUNCI }}
+        run: python3 -I telefon/skrip/sedia_sumber.py .
+      - name: JDK 17
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Bundletool
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bundletool.jar" \
+            "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
+          echo "$BUNDLETOOL_SHA256  $RUNNER_TEMP/bundletool.jar" | sha256sum -c -
+          echo "BUNDLETOOL=$RUNNER_TEMP/bundletool.jar" >> "$GITHUB_ENV"
+      # app/build.gradle menjalankan `cargo metadata` untuk mencari pustaka rustls.
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Tampal Flutter (langkah upstream)
+        run: |
+          cd "$(dirname "$(dirname "$(which flutter)")")"
+          git apply "$GITHUB_WORKSPACE/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+      - name: Pakej Dart (mengikut lockfile)
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: jambatan
+          path: ./
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: inputs.jenis == 'pengawal'
+        with:
+          name: pustaka
+          path: flutter/android/app/src/main/jniLibs/arm64-v8a
+
+      - name: Kunci muat naik
+        env:
+          P12_B64: ${{ secrets.MUATNAIK_P12_B64 }}
+          KATA_LALUAN: ${{ secrets.MUATNAIK_KATA_LALUAN }}
+        run: |
+          umask 077
+          test -n "$P12_B64" && test -n "$KATA_LALUAN" || { echo "::error::rahsia muat naik belum ditetapkan"; exit 1; }
+          printf '%s' "$P12_B64" | base64 -d > "$RUNNER_TEMP/muatnaik.p12"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=muatnaik\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/muatnaik.p12" "$KATA_LALUAN" "$KATA_LALUAN" > flutter/android/key.properties
+      - name: Bina
+        run: |
+          sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx4g/" flutter/android/gradle.properties
+          cd flutter
+          flutter build appbundle --release --target-platform android-arm64 \
+            --build-name 1.5.5 --build-number "${{ github.run_number }}"
+      - name: Buang kunci
+        if: always()
+        run: rm -f "$RUNNER_TEMP/muatnaik.p12" flutter/android/key.properties
+
+      - name: Semak AAB
+        env:
+          JENIS: ${{ inputs.jenis }}
+          HAKIMDESK_HOS: ${{ secrets.HAKIMDESK_HOS }}
+          HAKIMDESK_KUNCI: ${{ secrets.HAKIMDESK_KUNCI }}
+        run: |
+          mkdir -p keluar
+          aab="keluar/hakimdesk-$JENIS-${{ github.run_number }}.aab"
+          cp flutter/build/app/outputs/bundle/release/app-release.aab "$aab"
+          profil=telefon/profil/pengawal.json
+          if [ "$JENIS" = gradle-sahaja ]; then
+            # Peraturan yang sama, kecuali pustaka Rust yang memang tidak dibina.
+            python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); p["librustdesk"]=False; json.dump(p, open(sys.argv[2],"w"))' \
+              "$profil" "$RUNNER_TEMP/profil.json"
+            profil="$RUNNER_TEMP/profil.json"
+          fi
+          bash telefon/skrip/semak_aab.sh "$aab" "$profil"
+          sha256sum "$aab"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: inputs.jenis == 'pengawal'
+        with:
+          name: hakimdesk-pengawal-${{ github.run_number }}
           path: keluar/*.aab
           retention-days: 14
           if-no-files-found: error

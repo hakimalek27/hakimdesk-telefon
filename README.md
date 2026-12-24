@@ -2,7 +2,7 @@
 
 Aplikasi Android untuk kegunaan peribadi: **mengawal** PC sendiri melalui pelayan RustDesk sendiri. Ia tidak boleh dikawal, tidak merakam skrin, dan tidak memakai servis Accessibility atau paparan bertindih.
 
-Ia ialah versi **RustDesk 1.5.5 yang diubah suai**. Projek ini tidak bergabung dengan RustDesk atau Purslane Ltd. Repo ini mengandungi tampalan dan skrip sahaja; kod asal diambil daripada [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk) semasa binaan:
+Ia ialah versi **RustDesk 1.5.5 yang diubah suai**. Projek ini bukan produk rasmi RustDesk atau Purslane Tech Pte. Ltd. Repo ini mengandungi tampalan dan skrip sahaja; kod asal diambil daripada [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk) semasa binaan:
 
 | Sumber | Commit |
 |---|---|
@@ -16,12 +16,20 @@ Lesen: AGPL-3.0, sama seperti RustDesk (`LICENSE`).
 Semua binaan dibuat oleh `.github/workflows/bina.yml` (`workflow_dispatch`):
 
 - **rangka:** aplikasi kosong tanpa kod RustDesk, untuk menguji tandatangan, Google Play dan pemasangan.
-- **pengawal:** belum ditambah.
+- **pengawal:** RustDesk 1.5.5 dengan tampalan dalam `tampalan/`. `skrip/sedia_sumber.py` mengesahkan kedua-dua commit di atas, mengenakan tampalan, menukar nama pakej dan ikon, kemudian mengisi hos dan kunci awam pelayan daripada rahsia.
+- **gradle-sahaja:** sama seperti pengawal tetapi tanpa pustaka Rust, untuk menguji Kotlin, Dart dan manifes dengan cepat. Hasilnya tidak disimpan.
+
+| Tampalan | Kesan |
+|---|---|
+| `hbb_common/0001` | Nama aplikasi; pelayan dan kunci terbina; "keluar sahaja" (telefon tidak boleh dikawal); akaun, buku alamat, tetapan rangkaian dan panggilan suara dimatikan |
+| `rustdesk/0001` | Servis Accessibility, rakaman skrin, tetingkap terapung, permulaan semasa but dan mikrofon dibuang daripada kod dan manifes |
+| `rustdesk/0002` | Notis lesen dan sumber dalam skrin Perihal; imbasan QR dibuang |
 
 Setiap AAB disemak oleh `skrip/semak_aab.sh` sebelum menjadi artifak. Kebenaran dan komponen yang dibenarkan disenaraikan dalam `profil/`, bersama sebabnya. Penyemak itu sendiri diuji dahulu terhadap APK rasmi, yang mesti ditolak dengan senarai pelanggaran yang tepat (`ujian/`).
 
 ```
 APK_RASMI=<rustdesk-1.5.5-aarch64-signed.apk> python3 -I ujian/uji_semak_binaan.py
+SUMBER=<klon rustdesk 1.5.5 berserta submodul> python3 -I ujian/uji_sedia_sumber.py
 ```
 
-Rahsia GitHub Actions: `MUATNAIK_P12_B64`, `MUATNAIK_KATA_LALUAN`. Tiada rahsia, hos atau kunci pelayan dalam repo ini.
+Rahsia GitHub Actions: `MUATNAIK_P12_B64`, `MUATNAIK_KATA_LALUAN`, `HAKIMDESK_HOS`, `HAKIMDESK_KUNCI`. Tiada rahsia, hos atau kunci pelayan dalam repo ini.

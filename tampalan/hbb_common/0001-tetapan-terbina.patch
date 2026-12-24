@@ -1,0 +1,87 @@
+diff --git a/src/config.rs b/src/config.rs
+index 3a84920..beb5ca1 100644
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -68,18 +68,34 @@ lazy_static::lazy_static! {
+     static ref ONLINE: Mutex<HashMap<String, i64>> = Default::default();
+     pub static ref PROD_RENDEZVOUS_SERVER: RwLock<String> = RwLock::new("".to_owned());
+     pub static ref EXE_RENDEZVOUS_SERVER: RwLock<String> = Default::default();
+-    pub static ref APP_NAME: RwLock<String> = RwLock::new("RustDesk".to_owned());
++    pub static ref APP_NAME: RwLock<String> = RwLock::new("HakimDesk".to_owned());
+     static ref KEY_PAIR: Mutex<Option<KeyPair>> = Default::default();
+     static ref USER_DEFAULT_CONFIG: RwLock<(UserDefaultConfig, Instant)> = RwLock::new((UserDefaultConfig::load(), Instant::now()));
+     pub static ref NEW_STORED_PEER_CONFIG: Mutex<HashSet<String>> = Default::default();
+     pub static ref DEFAULT_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
+-    pub static ref OVERWRITE_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
++    // HakimDesk: the server is built in and cannot be changed from the UI.
++    pub static ref OVERWRITE_SETTINGS: RwLock<HashMap<String, String>> = built_in(&[
++        ("custom-rendezvous-server", RENDEZVOUS_SERVERS[0]),
++        ("key", RS_PUB_KEY),
++        // A public host turns the API client off (`is_public` in src/common.rs).
++        ("api-server", "https://admin.rustdesk.com"),
++        ("allow-websocket", "N"),
++        ("allow-insecure-tls-fallback", "N"),
++    ]);
+     pub static ref DEFAULT_DISPLAY_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
+     pub static ref OVERWRITE_DISPLAY_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
+     pub static ref DEFAULT_LOCAL_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
+     pub static ref OVERWRITE_LOCAL_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
+-    pub static ref HARD_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
+-    pub static ref BUILTIN_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
++    // HakimDesk: this client controls other devices and can never be controlled.
++    pub static ref HARD_SETTINGS: RwLock<HashMap<String, String>> = built_in(&[
++        ("conn-type", "outgoing"),
++        ("disable-account", "Y"),
++        ("disable-ab", "Y"),
++    ]);
++    pub static ref BUILTIN_SETTINGS: RwLock<HashMap<String, String>> = built_in(&[
++        ("hide-network-settings", "Y"),
++        ("hide-toolbar-voice-call", "Y"),
++    ]);
+ }
+ 
+ #[cfg(target_os = "android")]
+@@ -113,8 +129,18 @@ const CHARS: &[char] = &[
+     'm', 'n', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+ ];
+ 
+-pub const RENDEZVOUS_SERVERS: &[&str] = &["rs-ny.rustdesk.com"];
+-pub const RS_PUB_KEY: &str = "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=";
++// Filled in by skrip/sedia_sumber.py at build time.
++pub const RENDEZVOUS_SERVERS: &[&str] = &["@@HAKIMDESK_HOS@@"];
++pub const RS_PUB_KEY: &str = "@@HAKIMDESK_KUNCI@@";
++
++fn built_in(settings: &[(&str, &str)]) -> RwLock<HashMap<String, String>> {
++    RwLock::new(
++        settings
++            .iter()
++            .map(|(k, v)| (k.to_string(), v.to_string()))
++            .collect(),
++    )
++}
+ 
+ pub const RENDEZVOUS_PORT: i32 = 21116;
+ pub const RELAY_PORT: i32 = 21117;
+@@ -3881,4 +3907,22 @@ mod tests {
+             "map"
+         );
+     }
++
++    // Run on its own (`cargo test hakimdesk_`): other tests clear these maps.
++    #[test]
++    fn hakimdesk_only_controls_and_keeps_its_server() {
++        assert_eq!(*APP_NAME.read().unwrap(), "HakimDesk");
++        assert!(is_outgoing_only() && !is_incoming_only());
++        assert!(is_disable_account() && is_disable_ab());
++        for (key, value) in [
++            ("custom-rendezvous-server", RENDEZVOUS_SERVERS[0]),
++            ("key", RS_PUB_KEY),
++            ("api-server", "https://admin.rustdesk.com"),
++            ("allow-websocket", "N"),
++            ("allow-insecure-tls-fallback", "N"),
++        ] {
++            Config::set_option(key.to_owned(), "changed".to_owned());
++            assert_eq!(Config::get_option(key), value, "{key}");
++        }
++    }
+ }
