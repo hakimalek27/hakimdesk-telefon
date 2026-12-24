@@ -1,0 +1,84 @@
+name: Uji teras Rust
+# Ujian HakimDesk dalam teras RustDesk, pada Linux. Hos dan kunci olok-olok
+# digunakan, jadi tiada rahsia diperlukan.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUSTDESK_COMMIT: "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf" # tag 1.5.5
+  RUST_VERSION: "1.75"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+
+jobs:
+  uji:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: rustdesk/rustdesk
+          ref: ${{ env.RUSTDESK_COMMIT }}
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: telefon
+          persist-credentials: false
+      - name: Sediakan sumber (hos dan kunci olok-olok)
+        env:
+          HAKIMDESK_HOS: hos.contoh.my
+          HAKIMDESK_KUNCI: QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWY=
+        run: python3 -I telefon/skrip/sedia_sumber.py .
+      # Langkah prasyarat, vcpkg dan Rust mengikut ci.yml upstream.
+      - name: Prasyarat
+        run: |
+          sudo apt-get -y update
+          sudo apt-get install -y clang cmake curl gcc git g++ libasound2-dev libunwind-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev libpulse-dev \
+            libva-dev libvdpau-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxdo-dev libxfixes-dev nasm wget
+      - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: /opt/artifacts/vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: true
+      - name: Pulihkan cache vcpkg
+        id: vcpkg
+        uses: ./.github/actions/vcpkg-cache-restore
+        with:
+          name: x86_64-unknown-linux-gnu
+      - name: Kebergantungan vcpkg
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.vcpkg.outputs.binary-sources }}
+        run: $VCPKG_ROOT/vcpkg install --x-install-root="$VCPKG_ROOT/installed"
+      - name: Simpan cache vcpkg
+        uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: x86_64-unknown-linux-gnu
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - name: Merah (perlindungan dibuang, ujian mesti gagal)
+        run: |
+          cp src/client.rs "$RUNNER_TEMP/client.rs"
+          sed -i -e 's/^    if !is_secured {$/    if false \&\& !is_secured {/' \
+                 -e "s/^    if peer.contains('@') || crate/    if false \&\& peer.contains('@') || false \&\& crate/" src/client.rs
+          test "$(diff "$RUNNER_TEMP/client.rs" src/client.rs | grep -c '^>')" = 2
+          if cargo test --locked --lib hakimdesk_ > merah.txt 2>&1; then echo "::error::ujian lulus tanpa perlindungan"; exit 1; fi
+          tail -25 merah.txt
+          grep -q "hakimdesk_refuses_a_peer_its_server_did_not_sign ... FAILED" merah.txt
+          grep -q "hakimdesk_connects_to_ids_only ... FAILED" merah.txt
+          cp "$RUNNER_TEMP/client.rs" src/client.rs
+      - name: Hijau
+        run: |
+          cargo test --locked --lib hakimdesk_ 2>&1 | tee hijau.txt
+          grep -q "test result: ok. 2 passed" hijau.txt
+      - name: Jabat tangan upstream masih lulus
+        run: cargo test --locked --lib kx_tests

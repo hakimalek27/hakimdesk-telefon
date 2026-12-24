@@ -72,6 +72,9 @@ class Sumber(unittest.TestCase):
         config = (self.s / "libs/hbb_common/src/config.rs").read_text(encoding="utf-8")
         self.assertIn('RENDEZVOUS_SERVERS: &[&str] = &["%s"];' % HOS, config)
         self.assertIn('RS_PUB_KEY: &str = "%s";' % KUNCI, config)
+        klien = (self.s / "src/client.rs").read_text(encoding="utf-8")
+        self.assertIn("        require_id_target(peer)?;\n", klien)
+        self.assertIn("                require_secured(x.0 .0.is_secured())?;\n", klien)
         app = self.s / "flutter/android/app"
         gradle = (app / "build.gradle").read_text(encoding="utf-8")
         self.assertIn('applicationId "my.wehdah.hakimdesk"', gradle)

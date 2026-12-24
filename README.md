@@ -24,6 +24,9 @@ Semua binaan dibuat oleh `.github/workflows/bina.yml` (`workflow_dispatch`):
 | `hbb_common/0001` | Nama aplikasi; pelayan dan kunci terbina; "keluar sahaja" (telefon tidak boleh dikawal); akaun, buku alamat, tetapan rangkaian dan panggilan suara dimatikan |
 | `rustdesk/0001` | Servis Accessibility, rakaman skrin, tetingkap terapung, permulaan semasa but dan mikrofon dibuang daripada kod dan manifes |
 | `rustdesk/0002` | Notis lesen dan sumber dalam skrin Perihal; imbasan QR dibuang |
+| `rustdesk/0003` | Sesi tanpa penyulitan ditolak, bukan ditanya; sambungan ke alamat IP atau pelayan lain ditolak |
+
+Tampalan `0003` diuji oleh `.github/workflows/uji-teras.yml`, yang turut membuktikan ujian itu gagal apabila perlindungannya dibuang.
 
 Setiap AAB disemak oleh `skrip/semak_aab.sh` sebelum menjadi artifak. Kebenaran dan komponen yang dibenarkan disenaraikan dalam `profil/`, bersama sebabnya. Penyemak itu sendiri diuji dahulu terhadap APK rasmi, yang mesti ditolak dengan senarai pelanggaran yang tepat (`ujian/`).
 

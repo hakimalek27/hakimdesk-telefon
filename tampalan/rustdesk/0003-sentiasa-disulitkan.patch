@@ -1,0 +1,82 @@
+diff --git a/src/client.rs b/src/client.rs
+index f66099d..182a120 100644
+--- a/src/client.rs
++++ b/src/client.rs
+@@ -367,6 +367,23 @@ fn tcp_punch_allowed() -> bool {
+             || crate::get_webrtc_enabled())
+ }
+ 
++/// HakimDesk connects to an ID on its built-in server and to nothing else: an address skips
++/// the server that vouches for the peer, and `id@server?key=` brings its own.
++fn require_id_target(peer: &str) -> ResultType<()> {
++    if peer.contains('@') || crate::common::is_direct_ip_access(peer) {
++        bail!("HakimDesk hanya menyambung kepada ID PC, bukan alamat atau pelayan lain.");
++    }
++    Ok(())
++}
++
++/// Upstream asks whether to go on without encryption; HakimDesk never does.
++fn require_secured(is_secured: bool) -> ResultType<()> {
++    if !is_secured {
++        bail!("Sambungan ditolak: identiti PC itu tidak dapat disahkan, jadi sesi tidak akan disulitkan.");
++    }
++    Ok(())
++}
++
+ impl Client {
+     const CLIENT_CLIPBOARD_NAME: &'static str = "client-clipboard";
+ 
+@@ -388,6 +405,7 @@ impl Client {
+         (i32, String),
+     )> {
+         debug_assert!(peer == interface.get_id());
++        require_id_target(peer)?;
+         interface.update_direct(None);
+         interface.update_received(false);
+         match Self::_start(peer, key, token, conn_type, interface.clone()).await {
+@@ -400,6 +418,7 @@ impl Client {
+                 }
+             }
+             Ok(x) => {
++                require_secured(x.0 .0.is_secured())?;
+                 // Set x.2 to true only in the connect() function to indicate that direct_failures needs to be updated; everywhere else it should be set to false.
+                 if x.2 {
+                     let direct_failures = interface.get_lch().read().unwrap().direct_failures;
+@@ -5966,4 +5985,37 @@ mod kx_tests {
+         assert_eq!(seen.picked, 1);
+         assert!(!seen.decrypted && !decrypted);
+     }
++
++    #[tokio::test]
++    async fn hakimdesk_refuses_a_peer_its_server_did_not_sign() {
++        let (_, other_server_sk) = sign::gen_keypair();
++        let (our_server_pk, _) = sign::gen_keypair();
++        let (host, signed_id_pk, _) =
++            controlled_stub(KX_VERSION_LATEST, None, other_server_sk).await;
++        let mut conn = connect_tcp(host, 3000).await.unwrap();
++        let key = crate::encode64(our_server_pk.0);
++        Client::secure_connection(PEER_ID, signed_id_pk, &key, &mut conn)
++            .await
++            .unwrap();
++        assert!(super::require_secured(conn.is_secured()).is_err());
++        assert!(super::require_secured(true).is_ok());
++    }
++
++    #[test]
++    fn hakimdesk_connects_to_ids_only() {
++        for id in ["HAKIM-PC", "123456789"] {
++            assert!(super::require_id_target(id).is_ok(), "{id}");
++        }
++        for target in [
++            "192.0.2.7",
++            "192.0.2.7:21118",
++            "[2001:db8::7]:21118",
++            "2001:db8::7",
++            "pc.example.my:21118",
++            "HAKIM-PC@other.example.my?key=abc",
++            "HAKIM-PC@public",
++        ] {
++            assert!(super::require_id_target(target).is_err(), "{target}");
++        }
++    }
+ }
