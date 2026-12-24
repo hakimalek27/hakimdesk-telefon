@@ -2,6 +2,7 @@
   "pakej": "my.wehdah.hakimdesk",
   "sasaran_sdk_min": 36,
   "abi": ["arm64-v8a"],
+  "pustaka": ["libapp.so", "libflutter.so", "libc++_shared.so", "librustdesk.so"],
   "kebenaran": [
     "android.permission.INTERNET",
     "android.permission.ACCESS_NETWORK_STATE",
@@ -9,10 +10,10 @@
     "my.wehdah.hakimdesk.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
   ],
   "komponen": [
-    {"jenis": "activity", "nama": "my.wehdah.hakimdesk.MainActivity", "sebab": "skrin aplikasi"},
+    {"jenis": "activity", "nama": "my.wehdah.hakimdesk.MainActivity", "dieksport": true, "sebab": "skrin aplikasi"},
     {"jenis": "activity", "nama": "io.flutter.plugins.urllauncher.WebViewActivity", "sebab": "plugin url_launcher: pautan lesen dan sumber"},
     {"jenis": "provider", "nama": "androidx.startup.InitializationProvider", "sebab": "androidx: permulaan pustaka"},
-    {"jenis": "receiver", "nama": "androidx.profileinstaller.ProfileInstallReceiver", "sebab": "androidx: profil prestasi; hanya boleh dipanggil dengan kebenaran DUMP"}
+    {"jenis": "receiver", "nama": "androidx.profileinstaller.ProfileInstallReceiver", "dieksport": true, "kebenaran": "android.permission.DUMP", "sebab": "androidx: profil prestasi; hanya boleh dipanggil dengan kebenaran DUMP"}
   ],
   "skema": [],
   "librustdesk": true,

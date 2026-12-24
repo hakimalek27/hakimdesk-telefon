@@ -38,6 +38,12 @@ DEX_TERLARANG_AWALAN = {
     "Landroid/inputmethodservice/": "papan kekunci",
 }
 
+# Rujukan sahaja dibenarkan; mewarisinya tidak. androidx.window, yang dibawa oleh
+# Flutter, memakai `is InputMethodService` untuk mengenali konteks UI.
+DEX_TERLARANG_WARISAN = {
+    "Landroid/inputmethodservice/InputMethodService;": "papan kekunci",
+}
+
 KEBENARAN_KOMPONEN_TERLARANG = {
     "android.permission.BIND_ACCESSIBILITY_SERVICE": "servis Accessibility",
     "android.permission.BIND_VPN_SERVICE": "VPN",
@@ -188,7 +194,7 @@ def ringkas_manifes(akar):
             "skema": sorted(skema),
         })
     kebenaran = {n["atribut"]["name"] for n in akar["anak"]
-                 if n["tag"] in ("uses-permission", "uses-permission-sdk-23")}
+                 if n["tag"].startswith("uses-permission")}
     return {
         "pakej": pakej,
         "kod_versi": akar["atribut"].get("versionCode"),
@@ -312,10 +318,16 @@ def nilai(apk, profil, hos=None, kunci=None):
         if k not in dibenarkan:
             langgar("kebenaran", k)
 
-    senarai = {(k["jenis"], k["nama"]) for k in profil["komponen"]}
+    senarai = {(k["jenis"], k["nama"]): k for k in profil["komponen"]}
     for k in m["komponen"]:
-        if (k["jenis"], k["nama"]) not in senarai:
+        izin = senarai.get((k["jenis"], k["nama"]))
+        if izin is None:
             langgar("komponen", "%s %s" % (k["jenis"], k["nama"]))
+        else:
+            if k["dieksport"] and not izin.get("dieksport"):
+                langgar("komponen", "dieksport: " + k["nama"])
+            if "kebenaran" in izin and k["kebenaran"] != izin["kebenaran"]:
+                langgar("komponen", "kebenaran %s, sepatutnya %s: %s" % (k["kebenaran"], izin["kebenaran"], k["nama"]))
         if k["kebenaran"] in KEBENARAN_KOMPONEN_TERLARANG:
             langgar("komponen-berisiko", "%s: %s" % (KEBENARAN_KOMPONEN_TERLARANG[k["kebenaran"]], k["nama"]))
         if isinstance(k["jenis_servis"], int) and k["jenis_servis"] & JENIS_SERVIS_MEDIA_PROJECTION:
@@ -326,7 +338,12 @@ def nilai(apk, profil, hos=None, kunci=None):
             if s not in profil.get("skema", []):
                 langgar("skema", "%s:// pada %s" % (s, k["nama"]))
 
+    for kelas, atas in sorted(apk["induk"].items()):
+        if atas in DEX_TERLARANG_WARISAN:
+            langgar("dex", "%s: %s mewarisi %s" % (DEX_TERLARANG_WARISAN[atas], kelas, atas))
     for j in sorted(apk["jenis"]):
+        if j in DEX_TERLARANG_WARISAN:
+            continue
         sebab = DEX_TERLARANG_TEPAT.get(j)
         if sebab is None:
             sebab = next((s for a, s in DEX_TERLARANG_AWALAN.items() if j.startswith(a)), None)
@@ -336,6 +353,8 @@ def nilai(apk, profil, hos=None, kunci=None):
     abi = {n.split("/")[1] for n in apk["pustaka"]}
     if abi != set(profil["abi"]):
         langgar("abi", ", ".join(sorted(abi)) or "tiada pustaka")
+    for n in sorted({n.split("/")[-1] for n in apk["pustaka"]} - set(profil["pustaka"])):
+        langgar("pustaka", n)
     for n, p in sorted(apk["pustaka"].items()):
         if p["jajaran_load"] < SAIZ_HALAMAN:
             langgar("16kb", "%s LOAD 0x%x" % (n, p["jajaran_load"]))

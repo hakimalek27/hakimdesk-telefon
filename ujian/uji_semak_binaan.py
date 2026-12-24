@@ -63,7 +63,6 @@ JANGKAAN_RASMI = {
     ("komponen-berisiko", "rakaman skrin (MediaProjection): com.carriez.flutter_hbb.MainService"),
     ("komponen-berisiko", "servis Accessibility: com.carriez.flutter_hbb.InputService"),
     ("dex", "VPN: Landroid/net/VpnService;"),
-    ("dex", "papan kekunci: Landroid/inputmethodservice/InputMethodService;"),
     ("dex", "rakaman skrin (MediaProjection): Landroid/media/projection/MediaProjection$Callback;"),
     ("dex", "rakaman skrin (MediaProjection): Landroid/media/projection/MediaProjection;"),
     ("dex", "rakaman skrin (MediaProjection): Landroid/media/projection/MediaProjectionConfig;"),
@@ -114,8 +113,8 @@ def bersih(nama="pengawal"):
             "pakej": pr["pakej"], "kod_versi": 1, "nama_versi": "1", "min_sdk": 22, "sasaran_sdk": 36,
             "label": "HakimDesk", "debuggable": False, "allow_backup": False, "extract_native_libs": True,
             "kebenaran": list(pr["kebenaran"]),
-            "komponen": [{"jenis": k["jenis"], "nama": k["nama"], "kebenaran": None, "dieksport": False,
-                          "jenis_servis": 0, "tindakan": [], "skema": []} for k in pr["komponen"]],
+            "komponen": [{"jenis": k["jenis"], "nama": k["nama"], "kebenaran": k.get("kebenaran"),
+                          "dieksport": k.get("dieksport", False), "jenis_servis": 0, "tindakan": [], "skema": []} for k in pr["komponen"]],
         },
         "dex": ["classes.dex"],
         "jenis": {"Landroid/app/Activity;", "Landroid/accessibilityservice/AccessibilityServiceInfo;"},
@@ -178,6 +177,33 @@ class Peraturan(unittest.TestCase):
         self.semak(lambda a: a["jenis"].add("Landroid/media/projection/MediaProjection;"),
                    [("dex", "rakaman skrin (MediaProjection): Landroid/media/projection/MediaProjection;")])
 
+    def test_papan_kekunci_hanya_jika_diwarisi(self):
+        # androidx.window (dibawa oleh Flutter) memakai `is InputMethodService`.
+        ime = "Landroid/inputmethodservice/InputMethodService;"
+        self.semak(lambda a: a["jenis"].add(ime), [])
+
+        def waris(a):
+            a["jenis"].add(ime)
+            a["induk"]["La/b;"] = ime
+        self.semak(waris, [("dex", "papan kekunci: La/b; mewarisi " + ime)])
+        self.semak(lambda a: a["jenis"].add("Landroid/inputmethodservice/KeyboardView;"),
+                   [("dex", "papan kekunci: Landroid/inputmethodservice/KeyboardView;")])
+
+    def test_komponen_dieksport_dan_perlindungannya(self):
+        def cari(a, hujung):
+            return next(k for k in a["manifes"]["komponen"] if k["nama"].endswith(hujung))
+        nama = "androidx.profileinstaller.ProfileInstallReceiver"
+        self.semak(lambda a: cari(a, "ProfileInstallReceiver").update(kebenaran=None),
+                   [("komponen", "kebenaran None, sepatutnya android.permission.DUMP: " + nama)])
+        web = "io.flutter.plugins.urllauncher.WebViewActivity"
+        self.semak(lambda a: cari(a, "WebViewActivity").update(dieksport=True),
+                   [("komponen", "dieksport: " + web)])
+
+    def test_pustaka_tidak_dikenali(self):
+        def ubah(a):
+            a["pustaka"]["lib/arm64-v8a/liblibrustdesk.so"] = dict(a["pustaka"]["lib/arm64-v8a/libflutter.so"])
+        self.semak(ubah, [("pustaka", "liblibrustdesk.so")], "rangka")
+
     def test_16kb(self):
         n = "lib/arm64-v8a/libflutter.so"
         self.semak(lambda a: a["pustaka"][n].update(jajaran_load=0x1000), [("16kb", n + " LOAD 0x1000")])
@@ -216,6 +242,14 @@ class Peraturan(unittest.TestCase):
 
 
 class Bacaan(unittest.TestCase):
+    def test_semua_bentuk_uses_permission(self):
+        def nod(tag, nama=None, anak=()):
+            return {"tag": tag, "atribut": {"name": nama} if nama else {}, "anak": list(anak)}
+        akar = nod("manifest", None, [nod("application"), nod("uses-permission", "a"),
+                                      nod("uses-permission-sdk-23", "b"), nod("uses-permission-sdk-m", "c")])
+        akar["atribut"]["package"] = "p"
+        self.assertEqual(sb.ringkas_manifes(akar)["kebenaran"], ["a", "b", "c"])
+
     def test_jajaran_elf_mengambil_yang_terkecil(self):
         def ph(jenis, jajaran):
             return struct.pack("<IIQQQQQQ", jenis, 0, 0, 0, 0, 0, 0, jajaran)
@@ -238,4 +272,6 @@ class Bacaan(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if os.environ.get("CI") and not APK_RASMI:
+        sys.exit("APK_RASMI wajib dalam CI: tanpanya ujian merah dilangkau")
     unittest.main(verbosity=2)
