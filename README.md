@@ -28,6 +28,8 @@ Semua binaan dibuat oleh `.github/workflows/bina.yml` (`workflow_dispatch`):
 
 Tampalan `0003` diuji oleh `.github/workflows/uji-teras.yml`, yang turut membuktikan ujian itu gagal apabila perlindungannya dibuang.
 
+`.github/workflows/apk.yml` menukar AAB pengawal yang sudah lulus menjadi APK untuk dipasang terus. APK itu ditandatangani dengan kunci muat naik, jadi ia mesti dibuang sebelum versi Google Play dipasang.
+
 Setiap AAB disemak oleh `skrip/semak_aab.sh` sebelum menjadi artifak. Kebenaran dan komponen yang dibenarkan disenaraikan dalam `profil/`, bersama sebabnya. Penyemak itu sendiri diuji dahulu terhadap APK rasmi, yang mesti ditolak dengan senarai pelanggaran yang tepat (`ujian/`).
 
 ```

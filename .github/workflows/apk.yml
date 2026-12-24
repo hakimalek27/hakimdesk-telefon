@@ -1,0 +1,103 @@
+name: APK ujian
+run-name: "APK ujian daripada larian ${{ inputs.larian }}"
+
+# Menukar AAB pengawal yang sudah lulus menjadi satu APK, untuk dipasang terus.
+# Tiada kod dibina semula: AAB mesti sepadan dengan cincang dalam log "Semak AAB".
+# APK ini ditandatangani dengan kunci muat naik, bukan kunci Google Play, jadi ia
+# mesti dibuang daripada telefon sebelum versi Google Play dipasang.
+on:
+  workflow_dispatch:
+    inputs:
+      larian:
+        description: "ID larian Bina (pengawal) yang lulus"
+        required: true
+      nombor:
+        description: "Nombor binaan, contohnya 5"
+        required: true
+      sha256:
+        description: "SHA-256 AAB daripada log Semak AAB"
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash # dengan pipefail
+
+env:
+  BUNDLETOOL_VERSION: "1.18.3"
+  BUNDLETOOL_SHA256: "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29"
+
+jobs:
+  apk:
+    name: APK universal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Sahkan input
+        env:
+          LARIAN: ${{ inputs.larian }}
+          NOMBOR: ${{ inputs.nombor }}
+          CINCANG: ${{ inputs.sha256 }}
+        run: |
+          [[ "$LARIAN" =~ ^[0-9]+$ && "$NOMBOR" =~ ^[0-9]+$ && "$CINCANG" =~ ^[0-9a-f]{64}$ ]] \
+            || { echo "::error::input tidak sah"; exit 1; }
+          { echo "LARIAN=$LARIAN"; echo "NOMBOR=$NOMBOR"; echo "CINCANG=$CINCANG"; } >> "$GITHUB_ENV"
+      - name: JDK 17 dan bundletool
+        run: |
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bundletool.jar" \
+            "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
+          echo "$BUNDLETOOL_SHA256  $RUNNER_TEMP/bundletool.jar" | sha256sum -c -
+      - name: Ambil AAB yang sudah lulus
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFAK_KATA_LALUAN: ${{ secrets.ARTIFAK_KATA_LALUAN }}
+        run: |
+          gh run download "$LARIAN" -R "$GITHUB_REPOSITORY" -n "hakimdesk-pengawal-$NOMBOR" -D "$RUNNER_TEMP/masuk"
+          bash skrip/sulit.sh buka "$RUNNER_TEMP/masuk/hakimdesk-pengawal-$NOMBOR.aab.enc" "$RUNNER_TEMP/p.aab"
+          echo "$CINCANG  $RUNNER_TEMP/p.aab" | sha256sum -c -
+      - name: Jana APK
+        env:
+          P12_B64: ${{ secrets.MUATNAIK_P12_B64 }}
+          KATA_LALUAN: ${{ secrets.MUATNAIK_KATA_LALUAN }}
+        run: |
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/muatnaik.p12" "$RUNNER_TEMP/laluan"' EXIT
+          printf '%s' "$P12_B64" | base64 -d > "$RUNNER_TEMP/muatnaik.p12"
+          printf '%s' "$KATA_LALUAN" > "$RUNNER_TEMP/laluan"
+          java -jar "$RUNNER_TEMP/bundletool.jar" build-apks --mode=universal \
+            --bundle="$RUNNER_TEMP/p.aab" --output="$RUNNER_TEMP/u.apks" \
+            --ks="$RUNNER_TEMP/muatnaik.p12" --ks-key-alias=muatnaik \
+            --ks-pass="file:$RUNNER_TEMP/laluan" --key-pass="file:$RUNNER_TEMP/laluan"
+          mkdir -p keluar
+          unzip -p "$RUNNER_TEMP/u.apks" universal.apk > "keluar/HakimDesk-ujian-$NOMBOR.apk"
+      - name: Semak APK
+        env:
+          HAKIMDESK_HOS: ${{ secrets.HAKIMDESK_HOS }}
+          HAKIMDESK_KUNCI: ${{ secrets.HAKIMDESK_KUNCI }}
+        run: |
+          apk="keluar/HakimDesk-ujian-$NOMBOR.apk"
+          alat=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          sijil=$("$alat" verify --print-certs "$apk" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)
+          jangkaan=$(tr -d ':\r\n' < profil/sijil-muatnaik.sha256 | tr 'A-F' 'a-f')
+          [ ${#jangkaan} -eq 64 ] && [ "$sijil" = "$jangkaan" ] || { echo "::error::sijil APK bukan kunci muat naik kita"; exit 1; }
+          echo "sijil sepadan"
+          python3 -I skrip/semak_binaan.py semak "$apk" --profil profil/pengawal.json
+          sha256sum "$apk"
+          stat -c '%s bait' "$apk"
+      - name: Sulitkan APK
+        env:
+          ARTIFAK_KATA_LALUAN: ${{ secrets.ARTIFAK_KATA_LALUAN }}
+        run: bash skrip/sulit.sh kunci "keluar/HakimDesk-ujian-$NOMBOR.apk" "keluar/HakimDesk-ujian-$NOMBOR.apk.enc"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: hakimdesk-apk-${{ env.NOMBOR }}
+          path: keluar/*.apk.enc
+          retention-days: 7
+          if-no-files-found: error
