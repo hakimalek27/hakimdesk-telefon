@@ -289,12 +289,13 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          ARTIFAK_KATA_LALUAN: ${{ secrets.ARTIFAK_KATA_LALUAN }}
         run: |
           rustup target add aarch64-linux-android
           cargo install cargo-ndk --version 3.1.2 --locked
           ./flutter/ndk_arm64.sh
           mkdir -p pustaka
-          cp target/aarch64-linux-android/release/liblibrustdesk.so pustaka/librustdesk.so
+          bash telefon/skrip/sulit.sh kunci target/aarch64-linux-android/release/liblibrustdesk.so pustaka/librustdesk.so.enc
           cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" pustaka/
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -360,7 +361,16 @@ jobs:
         if: inputs.jenis == 'pengawal'
         with:
           name: pustaka
-          path: flutter/android/app/src/main/jniLibs/arm64-v8a
+          path: pustaka
+      - name: Buka pustaka
+        if: inputs.jenis == 'pengawal'
+        env:
+          ARTIFAK_KATA_LALUAN: ${{ secrets.ARTIFAK_KATA_LALUAN }}
+        run: |
+          jni=flutter/android/app/src/main/jniLibs/arm64-v8a
+          mkdir -p "$jni"
+          bash telefon/skrip/sulit.sh buka pustaka/librustdesk.so.enc "$jni/librustdesk.so"
+          cp pustaka/libc++_shared.so "$jni/"
 
       - name: Kunci muat naik
         env:
@@ -400,10 +410,17 @@ jobs:
           fi
           bash telefon/skrip/semak_aab.sh "$aab" "$profil"
           sha256sum "$aab"
+      - name: Sulitkan AAB
+        if: inputs.jenis == 'pengawal'
+        env:
+          ARTIFAK_KATA_LALUAN: ${{ secrets.ARTIFAK_KATA_LALUAN }}
+        run: |
+          aab="keluar/hakimdesk-pengawal-${{ github.run_number }}.aab"
+          bash telefon/skrip/sulit.sh kunci "$aab" "$aab.enc"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: inputs.jenis == 'pengawal'
         with:
           name: hakimdesk-pengawal-${{ github.run_number }}
-          path: keluar/*.aab
+          path: keluar/*.aab.enc
           retention-days: 14
           if-no-files-found: error

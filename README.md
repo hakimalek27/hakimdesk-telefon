@@ -32,4 +32,4 @@ APK_RASMI=<rustdesk-1.5.5-aarch64-signed.apk> python3 -I ujian/uji_semak_binaan.
 SUMBER=<klon rustdesk 1.5.5 berserta submodul> python3 -I ujian/uji_sedia_sumber.py
 ```
 
-Rahsia GitHub Actions: `MUATNAIK_P12_B64`, `MUATNAIK_KATA_LALUAN`, `HAKIMDESK_HOS`, `HAKIMDESK_KUNCI`. Tiada rahsia, hos atau kunci pelayan dalam repo ini.
+Rahsia GitHub Actions: `MUATNAIK_P12_B64`, `MUATNAIK_KATA_LALUAN`, `HAKIMDESK_HOS`, `HAKIMDESK_KUNCI`, `ARTIFAK_KATA_LALUAN`. Artifak dan cache yang mengandungi hos dan kunci pelayan disulitkan dengan `skrip/sulit.sh`. Tiada rahsia, hos atau kunci pelayan dalam repo ini.
