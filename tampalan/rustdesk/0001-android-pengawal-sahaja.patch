@@ -3540,6 +3540,23 @@ index eae55d5..ba525f6 100644
 -    <string name="foreground_service_special_use_subtype">Keeps the RustDesk remote desktop host available for authorized unattended connections and foreground notifications without starting screen capture before user approval.</string>
 +    <string name="app_name">HakimDesk</string>
  </resources>
+diff --git a/flutter/android/app/src/main/res/values/styles.xml b/flutter/android/app/src/main/res/values/styles.xml
+index 146267c..d74aa35 100644
+--- a/flutter/android/app/src/main/res/values/styles.xml
++++ b/flutter/android/app/src/main/res/values/styles.xml
+@@ -15,12 +15,4 @@
+     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
+         <item name="android:windowBackground">?android:colorBackground</item>
+     </style>
+-    <style name="Transparent" parent="Theme.AppCompat.NoActionBar">
+-        <item name="android:windowIsTranslucent">true</item>
+-        <item name="android:windowBackground">@android:color/transparent</item>
+-        <item name="android:windowContentOverlay">@null</item>
+-        <item name="android:windowNoTitle">true</item>
+-        <item name="android:windowIsFloating">true</item>
+-        <item name="android:backgroundDimEnabled">false</item>
+-    </style>
+ </resources>
 diff --git a/flutter/android/app/src/main/res/xml/accessibility_service_config.xml b/flutter/android/app/src/main/res/xml/accessibility_service_config.xml
 deleted file mode 100644
 index 90b57cd..0000000
