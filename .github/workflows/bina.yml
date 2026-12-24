@@ -382,6 +382,15 @@ jobs:
           printf '%s' "$P12_B64" | base64 -d > "$RUNNER_TEMP/muatnaik.p12"
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=muatnaik\nkeyPassword=%s\n' \
             "$RUNNER_TEMP/muatnaik.p12" "$KATA_LALUAN" "$KATA_LALUAN" > flutter/android/key.properties
+      # Maven Central kadangkala menjawab 429. Simpan muat turun walaupun binaan
+      # gagal, supaya larian berikutnya meminta lebih sedikit.
+      - name: Pulihkan cache Gradle
+        id: gradle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: gradle-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: gradle-v1-
       - name: Bina
         run: |
           sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx4g/" flutter/android/gradle.properties
@@ -391,6 +400,12 @@ jobs:
       - name: Buang kunci
         if: always()
         run: rm -f "$RUNNER_TEMP/muatnaik.p12" flutter/android/key.properties
+      - name: Simpan cache Gradle
+        if: always() && steps.gradle.outputs.cache-primary-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
 
       - name: Semak AAB
         env:
