@@ -25,8 +25,9 @@ Semua binaan dibuat oleh `.github/workflows/bina.yml` (`workflow_dispatch`):
 | `rustdesk/0001` | Servis Accessibility, rakaman skrin, tetingkap terapung, permulaan semasa but dan mikrofon dibuang daripada kod dan manifes |
 | `rustdesk/0002` | Notis lesen dan sumber dalam skrin Perihal; imbasan QR dibuang |
 | `rustdesk/0003` | Sesi tanpa penyulitan ditolak, bukan ditanya; sambungan ke alamat IP atau pelayan lain ditolak |
+| `rustdesk/0004` | Papan kekunci telefon: huruf yang ditekan dihantar mengikut kedudukan kursor dalam medan tersembunyi. Kod asal menganggap kursor sentiasa di hujung, jadi kursor yang teralih menghantar aksara terakhir (space, huruf lama atau `1`) berulang kali |
 
-Tampalan `0003` diuji oleh `.github/workflows/uji-teras.yml`, yang turut membuktikan ujian itu gagal apabila perlindungannya dibuang.
+Tampalan `0003` diuji oleh `.github/workflows/uji-teras.yml`, yang turut membuktikan ujian itu gagal apabila perlindungannya dibuang. Tampalan `0004` diuji oleh `.github/workflows/uji-papan-kekunci.yml` dengan cara yang sama.
 
 `.github/workflows/apk.yml` menukar AAB pengawal yang sudah lulus menjadi APK untuk dipasang terus. APK itu ditandatangani dengan kunci muat naik, jadi ia mesti dibuang sebelum versi Google Play dipasang.
 

@@ -1,0 +1,71 @@
+name: Uji papan kekunci
+# Tampalan rustdesk/0004: huruf yang ditekan mesti sama dengan huruf yang
+# dihantar, walaupun kursor dalam medan tersembunyi teralih. Hos dan kunci
+# olok-olok digunakan, jadi tiada rahsia diperlukan.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # dengan pipefail
+
+env:
+  FLUTTER_VERSION: "3.24.5" # sama seperti bina.yml
+  RUSTDESK_COMMIT: "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf" # tag 1.5.5
+
+jobs:
+  uji:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: rustdesk/rustdesk
+          ref: ${{ env.RUSTDESK_COMMIT }}
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: telefon
+          persist-credentials: false
+      - name: Sediakan sumber (hos dan kunci olok-olok)
+        env:
+          HAKIMDESK_HOS: hos.contoh.my
+          HAKIMDESK_KUNCI: QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWY=
+        run: python3 -I telefon/skrip/sedia_sumber.py .
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Pakej Dart (mengikut lockfile)
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+      - name: Merah (logik asal, ujian mesti gagal)
+        working-directory: flutter
+        run: |
+          cp lib/mobile/soft_keyboard_diff.dart "$RUNNER_TEMP/baharu.dart"
+          cp ../telefon/ujian/papan_kekunci_lama.dart lib/mobile/soft_keyboard_diff.dart
+          if flutter test --no-pub -r expanded test/soft_keyboard_diff_test.dart > merah.txt 2>&1; then
+            echo "::error::ujian lulus dengan logik asal"; exit 1
+          fi
+          grep -E '^[0-9:]+ \+' merah.txt | tail -60
+          for nama in \
+            "hakimdesk caret not at the end a trailing space is not repeated" \
+            "hakimdesk caret not at the end a trailing letter is not repeated" \
+            "hakimdesk caret not at the end the guard is never typed" \
+            "hakimdesk caret not at the end the guard is not typed from the start of the field" \
+            "hakimdesk corrections of the same length" \
+            "hakimdesk onChanged sees the new caret"; do
+            grep -qF "$nama [E]" merah.txt || { echo "::error::sepatutnya gagal: $nama"; exit 1; }
+          done
+          # Kelakuan yang tidak berubah mesti lulus dengan kedua-dua logik.
+          if grep -qF "hakimdesk unchanged behaviour" <(grep -F "[E]" merah.txt); then
+            echo "::error::ujian 'unchanged behaviour' gagal dengan logik asal"; exit 1
+          fi
+          cp "$RUNNER_TEMP/baharu.dart" lib/mobile/soft_keyboard_diff.dart
+      - name: Hijau
+        working-directory: flutter
+        run: flutter test --no-pub -r expanded test/soft_keyboard_diff_test.dart

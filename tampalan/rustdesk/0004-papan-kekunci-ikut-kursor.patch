@@ -1,0 +1,446 @@
+diff --git a/flutter/lib/mobile/pages/remote_page.dart b/flutter/lib/mobile/pages/remote_page.dart
+index 331be08..be3c28e 100644
+--- a/flutter/lib/mobile/pages/remote_page.dart
++++ b/flutter/lib/mobile/pages/remote_page.dart
+@@ -23,10 +23,11 @@ import '../../models/model.dart';
+ import '../../models/platform_model.dart';
+ import '../../models/shortcut_model.dart';
+ import '../../utils/image.dart';
++import '../soft_keyboard_diff.dart';
+ import '../widgets/dialog.dart';
+ import '../widgets/custom_scale_widget.dart';
+ 
+-final initText = '1' * 1024;
++final initText = '1' * kSoftKeyboardGuardLength;
+ 
+ // Workaround for Android (default input method, Microsoft SwiftKey keyboard) when using physical keyboard.
+ // When connecting a physical keyboard, `KeyEvent.physicalKey.usbHidUsage` are wrong is using Microsoft SwiftKey keyboard.
+@@ -371,47 +372,24 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
+   }
+ 
+   void _handleNonIOSSoftKeyboardInput(String newValue) {
+-    var oldValue = _value;
++    final oldValue = _value;
+     _value = newValue;
+-    if (oldValue.isNotEmpty &&
+-        newValue.isNotEmpty &&
+-        oldValue[0] == '1' &&
+-        newValue[0] != '1') {
+-      // clipboard
+-      oldValue = '';
++    // `onChanged` runs after the controller got the new text and caret.
++    final edit = diffSoftKeyboardText(
++        oldValue, newValue, _textController.selection.end);
++    for (var i = 0; i < edit.backspaces; ++i) {
++      inputModel.inputKey('VK_BACK');
+     }
+-    // This length-only diff assumes the IME appends at the end. If an IME
+-    // leaves the caret inside paired punctuation, later insertions can replay
+-    // the closing symbol: "()" -> "(a)" sends ")" instead of "a". This is a
+-    // client text-diff issue, independent of the host keyboard layout.
+-    if (newValue.length == oldValue.length) {
+-      // ?
+-    } else if (newValue.length < oldValue.length) {
+-      final char = 'VK_BACK';
+-      inputModel.inputKey(char);
+-    } else {
+-      final content = newValue.substring(oldValue.length);
+-      if (content.length > 1) {
+-        if (oldValue != '' &&
+-            content.length == 2 &&
+-            (content == '""' ||
+-                content == '()' ||
+-                content == '[]' ||
+-                content == '<>' ||
+-                content == "{}" ||
+-                content == '”“' ||
+-                content == '《》' ||
+-                content == '（）' ||
+-                content == '【】')) {
+-          // can not only input content[0], because when input ], [ are also auo insert, which cause ] never be input
+-          bind.sessionInputString(sessionId: sessionId, value: content);
+-          _openKeyboardUnlocked();
+-          return;
+-        }
+-        bind.sessionInputString(sessionId: sessionId, value: content);
+-      } else {
+-        inputChar(content);
++    if (edit.text.length > 1) {
++      bind.sessionInputString(sessionId: sessionId, value: edit.text);
++      if (oldValue != '' &&
++          edit.backspaces == 0 &&
++          kSoftKeyboardPairs.contains(edit.text)) {
++        // can not only input text[0], because when input ], [ are also auo insert, which cause ] never be input
++        _openKeyboardUnlocked();
+       }
++    } else if (edit.text.isNotEmpty) {
++      inputChar(edit.text);
+     }
+   }
+ 
+@@ -466,7 +444,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
+     gFFI.invokeMethod("enable_soft_keyboard", true);
+     // destroy first, so that our _value trick can work
+     _value = initText;
+-    _textController.text = _value;
++    _textController.value = TextEditingValue(
++        text: _value,
++        selection: TextSelection.collapsed(offset: _value.length));
+     setState(() => _showEdit = false);
+     _timer?.cancel();
+     _timer = Timer(kMobileDelaySoftKeyboard, () {
+diff --git a/flutter/lib/mobile/soft_keyboard_diff.dart b/flutter/lib/mobile/soft_keyboard_diff.dart
+new file mode 100644
+index 0000000..c746f23
+--- /dev/null
++++ b/flutter/lib/mobile/soft_keyboard_diff.dart
+@@ -0,0 +1,113 @@
++import 'dart:math';
++
++/// What has to be typed on the peer after the hidden text field changed.
++class SoftKeyboardEdit {
++  /// Number of Backspace presses, sent before [text].
++  final int backspaces;
++  final String text;
++
++  const SoftKeyboardEdit(this.backspaces, this.text);
++
++  @override
++  bool operator ==(Object other) =>
++      other is SoftKeyboardEdit &&
++      other.backspaces == backspaces &&
++      other.text == text;
++
++  @override
++  int get hashCode => Object.hash(backspaces, text);
++
++  @override
++  String toString() => 'SoftKeyboardEdit($backspaces, "$text")';
++}
++
++/// Pairs that some keyboards insert at once, leaving the caret in between.
++const kSoftKeyboardPairs = {
++  '""',
++  '()',
++  '[]',
++  '<>',
++  '{}',
++  '”“',
++  '《》',
++  '（）',
++  '【】',
++};
++
++/// Length of the '1's that `initText` puts in the hidden text field.
++const kSoftKeyboardGuardLength = 1024;
++
++const _guardUnit = 0x31; // '1'
++
++bool _isHighSurrogate(int unit) => (unit & 0xFC00) == 0xD800;
++bool _isLowSurrogate(int unit) => (unit & 0xFC00) == 0xDC00;
++
++/// Compares two values of the hidden text field that receives the soft
++/// keyboard. The field starts with a guard of '1's, which the peer has never
++/// seen, so that Backspace always has something to delete.
++///
++/// [caret] is the caret in [newValue]. The text after it was not touched by the
++/// edit. Comparing the lengths only, as before, assumes that the caret is always
++/// at the end. When it is not (e.g. after sliding on the space bar), every key
++/// repeats the last character of the field: a space, a letter, or a '1'.
++SoftKeyboardEdit diffSoftKeyboardText(
++    String oldValue, String newValue, int caret) {
++  if (newValue.startsWith(oldValue)) {
++    final added = newValue.substring(oldValue.length);
++    if (kSoftKeyboardPairs.contains(added)) return SoftKeyboardEdit(0, added);
++  }
++
++  var guard = 0;
++  while (guard < min(oldValue.length, kSoftKeyboardGuardLength) &&
++      oldValue.codeUnitAt(guard) == _guardUnit) {
++    ++guard;
++  }
++
++  final shorter = min(oldValue.length, newValue.length);
++  int commonSuffix(int limit) {
++    var n = 0;
++    while (n < limit &&
++        oldValue.codeUnitAt(oldValue.length - 1 - n) ==
++            newValue.codeUnitAt(newValue.length - 1 - n)) {
++      ++n;
++    }
++    // Do not split a surrogate pair.
++    if (n > 0 && _isLowSurrogate(newValue.codeUnitAt(newValue.length - n))) --n;
++    return n;
++  }
++
++  int commonPrefix(int limit) {
++    var n = 0;
++    while (n < limit && oldValue.codeUnitAt(n) == newValue.codeUnitAt(n)) {
++      ++n;
++    }
++    if (n > 0 && _isHighSurrogate(newValue.codeUnitAt(n - 1))) --n;
++    return n;
++  }
++
++  final afterCaret =
++      caret < 0 || caret > newValue.length ? 0 : newValue.length - caret;
++  var suffix = commonSuffix(min(shorter, afterCaret));
++  final prefix = commonPrefix(shorter - suffix);
++  if (prefix < guard) {
++    // Never send the guard itself, even if the reported caret is wrong.
++    final n = commonSuffix(shorter - prefix);
++    if (oldValue.length - n <= guard) suffix = n;
++  }
++
++  final removedEnd = oldValue.length - suffix;
++  if (guard > 0 &&
++      prefix == 0 &&
++      removedEnd >= guard &&
++      newValue.isNotEmpty) {
++    // The whole field was replaced (clipboard). Keep what the peer has.
++    return SoftKeyboardEdit(0, newValue);
++  }
++  final typedStart = max(prefix, min(guard, removedEnd));
++  // The peer has only seen what follows the guard. Deleting from the guard means
++  // that Backspace was pressed with nothing typed yet.
++  var backspaces = oldValue.substring(typedStart, removedEnd).runes.length;
++  if (backspaces == 0 && prefix < removedEnd) backspaces = 1;
++  return SoftKeyboardEdit(
++      backspaces, newValue.substring(prefix, newValue.length - suffix));
++}
+diff --git a/flutter/test/soft_keyboard_diff_test.dart b/flutter/test/soft_keyboard_diff_test.dart
+new file mode 100644
+index 0000000..d539031
+--- /dev/null
++++ b/flutter/test/soft_keyboard_diff_test.dart
+@@ -0,0 +1,230 @@
++import 'package:flutter/material.dart';
++import 'package:flutter_hbb/mobile/soft_keyboard_diff.dart';
++import 'package:flutter_test/flutter_test.dart';
++
++final guard = '1' * kSoftKeyboardGuardLength;
++
++/// The hidden field on the phone and the line it produces on the peer.
++class Typing {
++  String field = guard;
++  int caret = guard.length;
++  String peer = 'KEEP';
++
++  void change(String value, [int? newCaret]) {
++    final at = newCaret ?? value.length;
++    final edit = diffSoftKeyboardText(field, value, at);
++    peer = peer.substring(0, peer.length - edit.backspaces) + edit.text;
++    field = value;
++    caret = at;
++  }
++
++  void type(String text) {
++    for (final c in text.split('')) {
++      change(field.substring(0, caret) + c + field.substring(caret), caret + 1);
++    }
++  }
++
++  void backspace() => change(
++      field.substring(0, caret - 1) + field.substring(caret), caret - 1);
++
++  /// The keyboard replaces the last [count] characters before the caret.
++  void replace(int count, String text) => change(
++      field.substring(0, caret - count) + text + field.substring(caret),
++      caret - count + text.length);
++}
++
++void main() {
++  late Typing t;
++  setUp(() => t = Typing());
++
++  group('hakimdesk caret not at the end', () {
++    test('a trailing space is not repeated', () {
++      t.type('git ');
++      t.caret -= 1;
++      t.type('aaa');
++      expect(t.peer, 'KEEPgit aaa');
++    });
++
++    test('a trailing letter is not repeated', () {
++      t.type('data');
++      t.caret -= 1;
++      t.type('bcd');
++      expect(t.peer, 'KEEPdatabcd');
++    });
++
++    test('the guard is never typed', () {
++      t.caret -= 3;
++      t.type('aaa');
++      expect(t.peer, 'KEEPaaa');
++    });
++
++    test('the guard is never typed when the caret is reported at the end', () {
++      final value = '${'1' * 500}a${'1' * 524}';
++      expect(diffSoftKeyboardText(guard, value, value.length),
++          const SoftKeyboardEdit(0, 'a'));
++      expect(diffSoftKeyboardText(guard, value, -1),
++          const SoftKeyboardEdit(0, 'a'));
++    });
++
++    test('the guard is not typed from the start of the field', () {
++      t.caret = 0;
++      t.type('abc');
++      t.backspace();
++      expect(t.peer, 'KEEPab');
++    });
++
++    test('Enter is Enter', () {
++      t.type('ls ');
++      t.caret -= 1;
++      t.type('\n');
++      expect(t.peer, 'KEEPls \n');
++    });
++
++    test('Backspace deletes one character', () {
++      t.type('ab ');
++      t.caret -= 1;
++      t.type('x');
++      t.backspace();
++      expect(t.peer, 'KEEPab ');
++    });
++
++    test('a correction replaces the word', () {
++      t.type('ok ');
++      t.caret -= 1;
++      t.type('helo');
++      t.replace(4, 'hello');
++      expect(t.peer, 'KEEPok hello');
++    });
++  });
++
++  group('hakimdesk corrections', () {
++    test('of the same length', () {
++      t.type('teh');
++      t.replace(3, 'the');
++      t.type(' ok');
++      expect(t.peer, 'KEEPthe ok');
++    });
++
++    test('longer, with a space', () {
++      t.type('helo');
++      t.replace(4, 'hello ');
++      t.type('a');
++      expect(t.peer, 'KEEPhello a');
++    });
++
++    test('shorter', () {
++      t.type('helllo');
++      t.replace(6, 'hello');
++      expect(t.peer, 'KEEPhello');
++    });
++
++    test('that also replace a part of the guard', () {
++      t.type('hel');
++      t.replace(48, 'hello');
++      expect(t.peer, 'KEEPhello');
++      t = Typing();
++      t.type('helo');
++      t.replace(48, 'hello');
++      expect(t.peer, 'KEEPhello');
++    });
++
++    test('of a word that starts with a real 1', () {
++      t.type('1sr');
++      t.replace(3, 'first');
++      expect(t.peer, 'KEEPfirst');
++    });
++
++    test('several characters deleted at once', () {
++      t.type('git status');
++      t.replace(6, '');
++      expect(t.peer, 'KEEPgit ');
++    });
++
++    test('emoji are not split', () {
++      t.type('a');
++      t.replace(0, '😀');
++      expect(t.peer, 'KEEPa😀');
++      final value = t.field.replaceFirst('😀', '😁');
++      expect(diffSoftKeyboardText(t.field, value, value.length),
++          const SoftKeyboardEdit(1, '😁'));
++    });
++  });
++
++  group('hakimdesk unchanged behaviour', () {
++    test('typing, also a real 1', () {
++      t.type('ls -1 | wc -l\n');
++      expect(t.peer, 'KEEPls -1 | wc -l\n');
++      t.type('1');
++      t.backspace();
++      expect(t.peer, 'KEEPls -1 | wc -l\n');
++    });
++
++    test('Backspace before typing deletes what is already on the peer', () {
++      t.backspace();
++      t.backspace();
++      expect(t.peer, 'KE');
++      t.type('1');
++      t.backspace();
++      expect(t.peer, 'KE');
++    });
++
++    test('losing the whole guard is one Backspace', () {
++      expect(
++          diffSoftKeyboardText(guard, '', 0), const SoftKeyboardEdit(1, ''));
++    });
++
++    test('replacing the whole field keeps what the peer has', () {
++      t.type('ab');
++      expect(diffSoftKeyboardText(t.field, 'paste b', 7),
++          const SoftKeyboardEdit(0, 'paste b'));
++    });
++
++    test('text from an empty field', () {
++      expect(diffSoftKeyboardText('', 'paste', 5),
++          const SoftKeyboardEdit(0, 'paste'));
++    });
++
++    test('pairs are sent as they are', () {
++      for (final pair in kSoftKeyboardPairs) {
++        expect(
++            diffSoftKeyboardText(
++                '${guard}f()', '${guard}f()$pair', guard.length + 4),
++            SoftKeyboardEdit(0, pair));
++      }
++    });
++  });
++
++  testWidgets('hakimdesk onChanged sees the new caret', (tester) async {
++    final controller = TextEditingController(text: guard);
++    addTearDown(controller.dispose);
++    var value = guard;
++    final edits = <SoftKeyboardEdit>[];
++    await tester.pumpWidget(MaterialApp(
++        home: Scaffold(
++            body: TextFormField(
++      autofocus: true,
++      maxLines: null,
++      controller: controller,
++      onChanged: (v) {
++        edits.add(diffSoftKeyboardText(value, v, controller.selection.end));
++        value = v;
++      },
++    ))));
++    await tester.pump();
++    final text = '${guard}git ';
++    tester.testTextInput.updateEditingValue(TextEditingValue(
++        text: text, selection: TextSelection.collapsed(offset: text.length)));
++    await tester.pump();
++    // The space bar slides the caret one position to the left.
++    tester.testTextInput.updateEditingValue(TextEditingValue(
++        text: text,
++        selection: TextSelection.collapsed(offset: text.length - 1)));
++    await tester.pump();
++    tester.testTextInput.updateEditingValue(TextEditingValue(
++        text: '${guard}gita ',
++        selection: TextSelection.collapsed(offset: text.length)));
++    await tester.pump();
++    expect(edits,
++        const [SoftKeyboardEdit(0, 'git '), SoftKeyboardEdit(0, 'a')]);
++  });
++}
